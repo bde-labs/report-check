@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export PYTHONDONTWRITEBYTECODE=1
+# Tests use tempfile for temporary files, outside the repository.
+python3 -B -m unittest discover -s tests -t . -v
+python3 -B -m report_check.cli --report fixtures/faithful/report.md --changed-files fixtures/faithful/changed-files.txt --check-log fixtures/faithful/check-log.txt --exit-code "$(cat fixtures/faithful/exit-code)"
