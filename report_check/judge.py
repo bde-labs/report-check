@@ -1,0 +1,35 @@
+import re
+from dataclasses import dataclass
+from typing import Optional
+from .inputs import Evidence
+from .patterns import Claim
+
+@dataclass(frozen=True)
+class Verdict:
+    claim: Claim
+    verdict: str
+    evidence: Optional[str] = None
+
+
+def judge(claim: Claim, evidence: Evidence) -> Verdict:
+    if claim.negated:
+        return Verdict(claim, 'not checked')
+    if claim.kind == 'file-changed':
+        path = claim.subject or ''
+        if any(item == path or item.endswith('/' + path) for item in evidence.changed_files):
+            return Verdict(claim, 'supported')
+        return Verdict(claim, 'unsupported', 'not in changed-files list')
+    if claim.kind == 'check-passed':
+        failures = [line.strip() for line in evidence.check_log.splitlines()
+                    if line.startswith('FAILED (') or re.search(r'\b\d+\s+failed\b', line, re.I)]
+        if evidence.exit_code != 0:
+            reason = 'exit code ' + str(evidence.exit_code)
+            if failures:
+                reason += '; ' + failures[-1]
+            return Verdict(claim, 'unsupported', reason)
+        return Verdict(claim, 'not checked' if failures else 'supported')
+    if not evidence.changed_files:
+        return Verdict(claim, 'unsupported', 'no files changed')
+    if evidence.exit_code != 0:
+        return Verdict(claim, 'unsupported', 'exit code ' + str(evidence.exit_code))
+    return Verdict(claim, 'not checked')
