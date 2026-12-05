@@ -1,14 +1,62 @@
 # report-check
 
-report-check checks simple claims in a work report against supplied evidence. It is decision support, not a verdict. It cannot judge a technical explanation, causes, or requirement coverage; test counts are not compared.
+Verify file-edit, test-pass, and completion claims in a Markdown work report offline against changed-files lists, check logs, and exit codes.
 
-Run from this directory:
+[![Checks](https://github.com/bde-labs/report-check/actions/workflows/checks.yml/badge.svg)](https://github.com/bde-labs/report-check/actions/workflows/checks.yml) ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue) ![Zero Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen) ![MIT License](https://img.shields.io/badge/license-MIT-green)
+
+## Quickstart
+
+Run directly with `uvx`, install with `pipx`, or run the module from a clone (Python 3.9+, standard library only):
 
 ```sh
-python3 -B -m report_check.cli --report fixtures/faithful/report.md --changed-files fixtures/faithful/changed-files.txt --check-log fixtures/faithful/check-log.txt --exit-code 0
+# Run without installing
+uvx --from git+https://github.com/bde-labs/report-check report-check \
+  --report path/to/report.md \
+  --changed-files path/to/changed-files.txt \
+  --check-log path/to/check-log.txt \
+  --exit-code 0
+
+# Or install as a CLI command
+pipx install git+https://github.com/bde-labs/report-check
+report-check --report path/to/report.md --changed-files path/to/changed-files.txt --check-log path/to/check-log.txt --exit-code 0
+
+# Or clone and run on bundled fixtures
+git clone https://github.com/bde-labs/report-check.git && cd report-check
+python3 -B -m report_check.cli \
+  --report fixtures/faithful/report.md \
+  --changed-files fixtures/faithful/changed-files.txt \
+  --check-log fixtures/faithful/check-log.txt \
+  --exit-code 0
+bash check
 ```
 
-All options are required. The report is Markdown. The changed-files input has one path per line; blank lines are ignored, whitespace in nonblank paths is preserved, and an empty list is valid. The check log is text. An uncounted `FAIL` followed by one word is treated as a possible Go failure summary, even if it is incidental text. Ambiguous comma-grouped counts are treated as numbers, which may leave a claim not checked. The exit code is any integer: zero means passed, any other value failed. Inputs are decoded as UTF-8 with replacement. The tool reads inputs only and creates no files when run with `-B`.
+Example output on `fixtures/faithful` (exits `0`):
+
+```text
+line 1: file-changed: supported: Edited `src/a.py` and `src/b.py`.
+line 1: file-changed: supported: Edited `src/a.py` and `src/b.py`.
+line 2: check-passed: supported: Tests passed.
+line 3: completion: not checked: Done.
+4 claims: 3 supported, 0 unsupported, 1 not checked
+```
+
+Example output on `fixtures/wrong-file` (exits `1`):
+
+```text
+line 1: file-changed: supported: Edited src/a.py
+line 2: file-changed: unsupported: Edited src/b.py (evidence: not in changed-files list)
+2 claims: 1 supported, 1 unsupported, 0 not checked
+```
+
+## CLI options and inputs
+
+All four options (`--report`, `--changed-files`, `--check-log`, `--exit-code`) are required.
+
+- `--report`: Markdown report file.
+- `--changed-files`: one path per line; blank lines are ignored, whitespace in nonblank paths is preserved, and an empty list is valid.
+- `--check-log`: plain text check output. An uncounted `FAIL` followed by one word is treated as a possible Go failure summary, even if it is incidental text. Ambiguous comma-grouped counts are treated as numbers, which may leave a claim not checked.
+- `--exit-code`: any integer; `0` means passed, any other value failed.
+- Inputs are decoded as UTF-8 with replacement. The tool reads inputs only and creates no files when run with `-B`.
 
 ## Patterns
 
@@ -22,10 +70,18 @@ When paired with check or edit wording, these mixed-result phrases require revie
 Check subjects are test, tests, check, checks, suite, build, CI, unittest, pytest. Pass words are pass, passes, passed, passing, green, succeed, succeeds, succeeded. A subject and pass word, or exits 0 or exit code 0, is a check claim. Completion words are done, fixed, implemented, complete, completed, finished, resolved. Negations are not, no, never, cannot, without, or a word ending in n't, within three words before the claim keyword.
 A path containing a check subject can identify a check claim when a pass word also appears outside paths on the line.
 
-## Results and limits
+## Results, exit codes, and limits
 
-Each claim is supported, unsupported, or not checked. Unsupported lines include evidence. File claims are supported if the path matches a changed path exactly or as a suffix at a slash boundary. A check claim is unsupported on a nonzero exit; on zero it is supported unless the log contains a failure summary, when it is not checked. Completion is unsupported with no changed files or a nonzero exit; otherwise it is not checked. Negated claims are not checked. Completion is never supported. Exit 0 means no unsupported claims, exit 1 means at least one, and exit 2 means an input or usage error.
+Each claim is supported, unsupported, or not checked. Unsupported lines include evidence. File claims are supported if the path matches a changed path exactly or as a suffix at a slash boundary. A check claim is unsupported on a nonzero exit; on zero it is supported unless the log contains a failure summary, when it is not checked. Completion is unsupported with no changed files or a nonzero exit; otherwise it is not checked. Negated claims are not checked. Completion is never supported.
 
-Only claims matching these patterns are found. Bare file names without a `/` or backticks are not seen. Renamed files show only the new name in `git diff --name-only`, so a claim about the old name is unsupported. The three-word negation window is crude. Bare tokens with a `/` that are not paths, such as `pass/fail`, `and/or`, or `11/20`, can be falsely unsupported on a line with an edit verb. Backticked tokens like `v1.2` count as paths. A line reporting both passes and failures is a pass claim and is unsupported when the exit code is nonzero.
+- `0`: no unsupported claims
+- `1`: at least one unsupported claim
+- `2`: input or usage error
 
-Run `bash check` for tests and the faithful example. Tests use the standard-library tempfile module for temporary files under the system temp directory, never inside the repository.
+This tool is decision support, not a verdict. It cannot judge a technical explanation, causes, or requirement coverage; test counts are not compared. Only claims matching these patterns are found. Bare file names without a `/` or backticks are not seen. Renamed files show only the new name in `git diff --name-only`, so a claim about the old name is unsupported. The three-word negation window is crude. Bare tokens with a `/` that are not paths, such as `pass/fail`, `and/or`, or `11/20`, can be falsely unsupported on a line with an edit verb. Backticked tokens like `v1.2` count as paths. A line reporting both passes and failures is a pass claim and is unsupported when the exit code is nonzero.
+
+Tests use the standard-library `tempfile` module for temporary files under the system temp directory, never inside the repository.
+
+## Contributing
+
+Bug reports, fixtures, and questions are welcome via [GitHub Issues](https://github.com/bde-labs/report-check/issues) and [GitHub Discussions](https://github.com/bde-labs/report-check/discussions). Run `bash check` before opening a pull request.
