@@ -1,5 +1,7 @@
 import hashlib
+import io
 import os
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 import subprocess
 import sys
@@ -14,6 +16,22 @@ from report_check.patterns import (EDIT_VERBS, EXTRA_EDIT_WORDS, CHECK_SUBJECTS,
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV = {'PATH': '/usr/bin:/bin', 'LC_ALL': 'C.UTF-8'}
+
+
+def invoke(args):
+    from report_check.cli import main
+    out, err = io.StringIO(), io.StringIO()
+    saved = sys.argv
+    try:
+        sys.argv = ['report-check', *args]
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                code = main()
+            except SystemExit as exc:
+                code = 0 if exc.code is None else exc.code if isinstance(exc.code, int) else 1
+    finally:
+        sys.argv = saved
+    return subprocess.CompletedProcess(args, code, out.getvalue(), err.getvalue())
 
 
 def snapshot(path):
@@ -689,8 +707,13 @@ class CLITest(unittest.TestCase):
     def run_cli(self, args, temporary=None, isolated=False):
         before = snapshot(ROOT)
         temp_before = snapshot(temporary) if temporary else None
-        command = [sys.executable, '-B'] + (['-E', '-S'] if isolated else []) + ['-m', 'report_check.cli'] + args
-        result = subprocess.run(command, cwd=ROOT, env=ENV, capture_output=True, text=True)
+        if isolated:
+            # One real process keeps the no-site import check. The rest stay in-process
+            # so `bash check` finishes inside the 180s export preflight.
+            command = [sys.executable, '-B', '-E', '-S', '-m', 'report_check.cli'] + args
+            result = subprocess.run(command, cwd=ROOT, env=ENV, capture_output=True, text=True)
+        else:
+            result = invoke(args)
         self.assertEqual(before, snapshot(ROOT))
         if temporary:
             self.assertEqual(temp_before, snapshot(temporary))
